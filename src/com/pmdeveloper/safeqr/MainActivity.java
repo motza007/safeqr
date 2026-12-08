@@ -6,6 +6,10 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -43,6 +47,9 @@ public class MainActivity extends Activity {
     private EditText auditInput;
     private EditText mintField1;
     private EditText mintField2;
+    private EditText mintTitleField;
+    private final Handler mintHandler = new Handler(Looper.getMainLooper());
+    private final Runnable mintRunnable = this::renderMintPreview;
     private SafetyShieldView shieldView;
     private TextView findingsTv;
     private ImageView mintedPreview;
@@ -208,16 +215,26 @@ public class MainActivity extends Activity {
         findingsTv.setLineSpacing(SatinTheme.dp(this, 4f), 1.0f);
         col.addView(findingsTv);
 
-        auditInput = new EditText(this);
-        auditInput.setHint(AppLang.t(isThai, "วางลิงก์หรือสตริง QR เพื่อตรวจความเสี่ยง...", "Paste URL or raw QR payload to inspect..."));
-        auditInput.setTextColor(theme.ink);
-        auditInput.setHintTextColor(theme.muted);
-        auditInput.setTextSize(13f);
+        auditInput = styleInputBox(AppLang.t(isThai, "วางลิงก์หรือสตริง QR เพื่อตรวจความเสี่ยง...", "Paste URL or raw QR payload to inspect..."));
         col.addView(auditInput);
         sv.addView(col);
         detCard.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         body.addView(detCard);
         return body;
+    }
+
+    private EditText styleInputBox(String hint) {
+        EditText et = new EditText(this);
+        et.setHint(hint);
+        et.setTextColor(theme.ink);
+        et.setHintTextColor(theme.muted);
+        et.setTextSize(13f);
+        et.setSingleLine(true);
+        et.setBackground(theme.inputBoxDrawable(this));
+        et.setPadding(SatinTheme.dp(this, 10f), SatinTheme.dp(this, 8f),
+                SatinTheme.dp(this, 10f), SatinTheme.dp(this, 8f));
+        et.setMinimumHeight(SatinTheme.dp(this, 40f));
+        return et;
     }
 
     private LinearLayout buildMintBody() {
@@ -255,17 +272,47 @@ public class MainActivity extends Activity {
         cLp.bottomMargin = SatinTheme.dp(this, 8f);
         card.setLayoutParams(cLp);
 
-        mintField1 = new EditText(this);
-        mintField1.setTextColor(theme.ink);
-        mintField1.setHintTextColor(theme.muted);
-        mintField1.setText(mintMode == 0 ? "0812345678" : (mintMode == 1 ? "Studio_Guest_5G" : "https://motza007.github.io"));
-        card.addView(mintField1);
+        LinearLayout rowInputs = new LinearLayout(this);
+        rowInputs.setOrientation(LinearLayout.HORIZONTAL);
 
-        mintField2 = new EditText(this);
-        mintField2.setTextColor(theme.ink);
-        mintField2.setHintTextColor(theme.muted);
-        mintField2.setText(mintMode == 0 ? "199.00" : (mintMode == 1 ? "welcome2026" : "My Shop"));
-        card.addView(mintField2);
+        mintField1 = styleInputBox(mintMode == 0
+                ? AppLang.t(isThai, "เบอร์ / เลขพร้อมเพย์", "PromptPay ID / Phone")
+                : (mintMode == 1 ? AppLang.t(isThai, "ชื่อ Wi-Fi (SSID)", "Wi-Fi SSID")
+                        : AppLang.t(isThai, "ลิงก์ https://...", "Target URL")));
+        mintField1.setText(mintMode == 0 ? "0812345678" : (mintMode == 1 ? "Studio_Guest_5G" : "https://motza007.github.io"));
+        LinearLayout.LayoutParams f1Lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f);
+        f1Lp.rightMargin = SatinTheme.dp(this, 6f);
+        rowInputs.addView(mintField1, f1Lp);
+
+        mintField2 = styleInputBox(mintMode == 0
+                ? AppLang.t(isThai, "ราคา (บาท)", "Amount THB")
+                : (mintMode == 1 ? AppLang.t(isThai, "รหัสผ่าน Wi-Fi", "Password")
+                        : AppLang.t(isThai, "ข้อความล่างการ์ด", "Footer Note")));
+        mintField2.setText(mintMode == 0 ? "199.00" : (mintMode == 1 ? "welcome2026" : ""));
+        LinearLayout.LayoutParams f2Lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        rowInputs.addView(mintField2, f2Lp);
+        card.addView(rowInputs);
+
+        mintTitleField = styleInputBox(AppLang.t(isThai,
+                "ข้อความบนการ์ด (ชื่อร้าน / สินค้า / หมายเหตุ)",
+                "Card Text (Shop / Product / Label)"));
+        LinearLayout.LayoutParams f3Lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        f3Lp.topMargin = SatinTheme.dp(this, 6f);
+        f3Lp.bottomMargin = SatinTheme.dp(this, 6f);
+        card.addView(mintTitleField, f3Lp);
+
+        TextWatcher liveMint = new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int st, int c, int a) {}
+            @Override public void onTextChanged(CharSequence s, int st, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) {
+                mintHandler.removeCallbacks(mintRunnable);
+                mintHandler.postDelayed(mintRunnable, 160L);
+            }
+        };
+        mintField1.addTextChangedListener(liveMint);
+        mintField2.addTextChangedListener(liveMint);
+        mintTitleField.addTextChangedListener(liveMint);
 
         mintedPreview = new ImageView(this);
         mintedPreview.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -362,11 +409,21 @@ public class MainActivity extends Activity {
         if (mintedPreview == null || mintField1 == null || mintField2 == null) return;
         String v1 = mintField1.getText().toString().trim();
         String v2 = mintField2.getText().toString().trim();
+        String customText = mintTitleField != null ? mintTitleField.getText().toString().trim() : "";
         String payload = mintMode == 0
                 ? QrAuditCore.buildPromptPayPayload(v1, v2)
                 : (mintMode == 1 ? QrAuditCore.buildWifiPayload(v1, v2) : v1);
-        String cardTitle = mintMode == 0 ? "PromptPay QR" : (mintMode == 1 ? "Wi-Fi Access" : (v2.isEmpty() ? "Web QR" : v2));
-        String sub = mintMode == 0 && !v2.isEmpty() ? (v2 + " THB") : (mintMode == 1 ? ("SSID: " + v1) : "SafeQR Permanent");
+        String cardTitle = !customText.isEmpty()
+                ? customText
+                : (mintMode == 0 ? "PromptPay QR" : (mintMode == 1 ? "Wi-Fi Access" : "Web QR"));
+        String sub;
+        if (mintMode == 0) {
+            sub = !v2.isEmpty() ? (v2 + " THB") : (!customText.isEmpty() ? "PromptPay QR" : v1);
+        } else if (mintMode == 1) {
+            sub = "SSID: " + v1;
+        } else {
+            sub = !v2.isEmpty() ? v2 : "SafeQR Permanent";
+        }
         new Thread(() -> {
             try {
                 Bitmap b = QrBitmapHelper.mintStyledQrCard(payload, cardTitle, sub, theme.accentStart);
